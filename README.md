@@ -50,13 +50,6 @@ ecommerce/
 ├── frontend/          # React frontend
 └── api/          # ASP.NET Core backend
 ```
-## Roadmap
-
-- [ ] Add product images using image URLs
-- [ ] Implement product search and filtering
-- [ ] Add order cancellation functionality
-- [ ] Improve form validation and error handling
-- [ ] Enhance the user interface and responsive design
 
 ## What I Learned
 
