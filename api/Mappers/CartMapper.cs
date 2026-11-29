@@ -12,6 +12,7 @@ namespace api.Mappers
             {
                 ProductId = c.ProductId,
                 ProductName = c.Product!.Name,
+                ImageUrl = c.Product.ImageUrl,
                 Price = c.Product.Price,
                 Quantity = c.Quantity,
                 LineTotal = c.Quantity * c.Product.Price
