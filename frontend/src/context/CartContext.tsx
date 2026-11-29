@@ -15,6 +15,7 @@ export interface CartItem {
   quantity: number;
   price: number;
   lineTotal: number;
+  imageUrl: string | null;
 }
 
 interface CartData {
