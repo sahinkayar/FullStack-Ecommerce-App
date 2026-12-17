@@ -5,7 +5,8 @@ import SignUp from "../pages/SignUp/SignUp";
 import Cart from "../pages/Cart/Cart";
 import Orders from "../pages/Order/Order";
 import ProductPage from "../pages/ProductPage/ProductPage";
-import ProtectedRoute from "./ProtectedRoutes";
+import Admin from "../pages/Admin/Admin";
+import ProtectedRoute, { AdminRoute } from "./ProtectedRoutes";
 
 function AppRoutes() {
   return (
@@ -28,6 +29,14 @@ function AppRoutes() {
           <ProtectedRoute>
             <Orders />
           </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin"
+        element={
+          <AdminRoute>
+            <Admin />
+          </AdminRoute>
         }
       />
     </Routes>
