@@ -25,7 +25,7 @@ interface CartData {
 
 interface CartContextType {
   cart: CartData | null;
-  addToCart: (productId: number) => Promise<void>;
+  addToCart: (productId: number, quantity?: number) => Promise<void>;
   updateQuantity: (productId: number, quantity: number) => Promise<void>;
   removeFromCart: (productId: number) => Promise<void>;
   refreshCart: () => Promise<void>;
@@ -50,10 +50,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
     refreshCart().catch(() => setCart(null));
   }, [refreshCart]);
 
-  const addToCart = async (productId: number) => {
+  const addToCart = async (productId: number, quantity = 1) => {
     const res = await api.post<CartData>("/cart/items", {
       productId,
-      quantity: 1,
+      quantity,
     });
     setCart(res.data);
   };

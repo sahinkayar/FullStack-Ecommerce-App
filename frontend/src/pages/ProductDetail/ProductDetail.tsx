@@ -1,51 +1,10 @@
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { useCart } from "../../context/CartContext";
+import { getProductImage, type Product } from "../../utils/productImage";
 
 interface ProductDetailProps {
-  product: {
-    id: number;
-    name: string;
-    description: string;
-    price: number;
-    stock: number;
-  };
-}
-
-const img = (id: string) =>
-  `https://images.unsplash.com/${id}?auto=format&fit=crop&w=700&q=80`;
-
-const IMAGE_RULES: { keywords: string[]; id: string }[] = [
-  {
-    keywords: ["apple watch", "galaxy watch", "watch"],
-    id: "photo-1546868871-7041f2a55e12",
-  },
-  { keywords: ["ipad"], id: "photo-1544244015-0df4b3ffc6b0" },
-  { keywords: ["galaxy tab"], id: "photo-1561154464-82e9adf32764" },
-  { keywords: ["iphone"], id: "photo-1592899677977-9c10ca588bbd" },
-  {
-    keywords: ["galaxy", "pixel", "xiaomi"],
-    id: "photo-1511707171634-5f897ff02aa9",
-  },
-  { keywords: ["airpods"], id: "photo-1600294037681-c80b4cb5b434" },
-  { keywords: ["sony", "wh-1000"], id: "photo-1505740420928-5e560c06d30e" },
-  { keywords: ["jbl"], id: "photo-1549638767-0ccf6cb1281b" },
-  { keywords: ["macbook"], id: "photo-1517336714731-489689fd1ca8" },
-  {
-    keywords: ["dell", "xps", "thinkpad", "lenovo"],
-    id: "photo-1496181133206-80ce9b88a853",
-  },
-  {
-    keywords: ["mouse", "logitech", "mx master"],
-    id: "photo-1527864550417-7fd91fc51a46",
-  },
-  { keywords: ["charger", "anker"], id: "photo-1583863788434-e58a36330cf0" },
-];
-
-function getProductImage(name: string) {
-  const n = name.toLowerCase();
-  const rule = IMAGE_RULES.find((r) => r.keywords.some((k) => n.includes(k)));
-  return img(rule ? rule.id : "photo-1523275335684-37898b6baf30");
+  product: Product;
 }
 function ProductDetail({ product }: ProductDetailProps) {
   const { token } = useAuth();
@@ -55,7 +14,7 @@ function ProductDetail({ product }: ProductDetailProps) {
   const isInCart = Boolean(
     cart?.cartItemDtos?.some((item) => item.productId === product.id),
   );
-  const image = getProductImage(product.name);
+  const image = getProductImage(product.name, product.imageUrl);
 
   const handleAdd = async () => {
     if (!token) {
@@ -70,17 +29,22 @@ function ProductDetail({ product }: ProductDetailProps) {
   };
   return (
     <div className="group flex h-full flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-xl">
-      <div className="h-56 overflow-hidden bg-gray-100">
+      <Link to={`/products/${product.id}`} className="block h-56 overflow-hidden bg-gray-100">
         <img
           src={image}
           alt={product.name}
           className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
           loading="lazy"
         />
-      </div>
+      </Link>
 
       <div className="flex flex-1 flex-col p-5">
-        <h2 className="text-lg font-bold text-gray-900">{product.name}</h2>
+        <Link
+          to={`/products/${product.id}`}
+          className="text-lg font-bold text-gray-900 transition hover:text-indigo-600"
+        >
+          {product.name}
+        </Link>
 
         <p className="mt-2 line-clamp-2 min-h-12 text-sm leading-6 text-gray-500">
           {product.description}
