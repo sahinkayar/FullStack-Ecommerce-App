@@ -19,6 +19,7 @@ export interface QuotaStatus {
 export interface DiscoverResponse extends QuotaStatus {
   cards: TrackCard[];
   usedFallback: boolean;
+  fallbackReason?: string | null;
 }
 
 export class RerollLimitError extends Error {

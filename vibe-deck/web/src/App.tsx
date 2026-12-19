@@ -28,6 +28,7 @@ export default function App() {
   const [rerolling, setRerolling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [usedFallback, setUsedFallback] = useState(false);
+  const [fallbackReason, setFallbackReason] = useState<string | null>(null);
 
   const [quota, setQuota] = useState<QuotaStatus>({
     remainingRerolls: 3,
@@ -91,6 +92,7 @@ export default function App() {
       setCards(data.cards);
       setDeckKey((k) => k + 1);
       setUsedFallback(data.usedFallback);
+      setFallbackReason(data.fallbackReason ?? null);
       setQuota({
         remainingRerolls: data.remainingRerolls,
         maxFreeRerolls: data.maxFreeRerolls,
@@ -126,6 +128,7 @@ export default function App() {
       setCards(data.cards);
       setDeckKey((k) => k + 1);
       setUsedFallback(data.usedFallback);
+      setFallbackReason(data.fallbackReason ?? null);
       setQuota({
         remainingRerolls: data.remainingRerolls,
         maxFreeRerolls: data.maxFreeRerolls,
@@ -245,8 +248,8 @@ export default function App() {
         </div>
 
         {usedFallback && cards.length > 0 && (
-          <p className="mt-3 text-xs text-zinc-500">
-            Demo AI modu aktif (Gemini API key eklenince canlı Gemini önerileri kullanılır).
+          <p className="mt-3 text-xs text-amber-400/80">
+            Demo AI modu aktif{fallbackReason ? ` (${fallbackReason})` : ''}
           </p>
         )}
 

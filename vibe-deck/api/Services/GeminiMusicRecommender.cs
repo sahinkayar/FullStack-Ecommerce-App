@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using VibeDeck.Api.Models;
@@ -6,7 +7,7 @@ namespace VibeDeck.Api.Services;
 
 public interface IGeminiMusicRecommender
 {
-    Task<(List<TrackRecommendation> Tracks, bool UsedFallback)> RecommendAsync(
+    Task<(List<TrackRecommendation> Tracks, bool UsedFallback, string? FallbackReason)> RecommendAsync(
         string prompt,
         IReadOnlyCollection<string>? excludeTracks,
         CancellationToken cancellationToken = default);
@@ -33,7 +34,7 @@ public sealed class GeminiMusicRecommender : IGeminiMusicRecommender
         _logger = logger;
     }
 
-    public async Task<(List<TrackRecommendation> Tracks, bool UsedFallback)> RecommendAsync(
+    public async Task<(List<TrackRecommendation> Tracks, bool UsedFallback, string? FallbackReason)> RecommendAsync(
         string prompt,
         IReadOnlyCollection<string>? excludeTracks,
         CancellationToken cancellationToken = default)
@@ -47,11 +48,18 @@ public sealed class GeminiMusicRecommender : IGeminiMusicRecommender
         if (string.IsNullOrWhiteSpace(apiKey))
         {
             _logger.LogInformation("Gemini API key is not configured; using curated fallback recommendations.");
-            return (GetFallbackRecommendations(prompt, excludeTracks), true);
+            return (GetFallbackRecommendations(prompt, excludeTracks), true, "Gemini API key tanımlı değil.");
         }
 
-        var model = _configuration["Gemini:Model"] ?? "gemini-2.5-flash";
-        var endpoint = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={Uri.EscapeDataString(apiKey)}";
+        var configuredModel = _configuration["Gemini:Model"];
+        var candidateModels = new List<string>();
+        foreach (var m in new[] { configuredModel, "gemini-2.0-flash", "gemini-1.5-flash", "gemini-2.5-flash", "gemini-flash-latest" })
+        {
+            if (!string.IsNullOrWhiteSpace(m) && !candidateModels.Contains(m, StringComparer.OrdinalIgnoreCase))
+            {
+                candidateModels.Add(m);
+            }
+        }
 
         var excludedText = excludeTracks is { Count: > 0 }
             ? $"Do NOT suggest any of these previously shown tracks: {string.Join(", ", excludeTracks)}."
@@ -82,10 +90,58 @@ public sealed class GeminiMusicRecommender : IGeminiMusicRecommender
             }
         };
 
+        string? lastError = null;
+
+        foreach (var model in candidateModels)
+        {
+            var (tracks, error, isNotFound) = await TryCallModelAsync(model, apiKey, payload, cancellationToken);
+            if (tracks is { Count: > 0 })
+            {
+                return (tracks, false, null);
+            }
+
+            lastError = error;
+            if (!isNotFound)
+            {
+                break;
+            }
+        }
+
+        // If all static model names returned 404, query available models for this API key dynamically.
+        var discoveredModel = await DiscoverAvailableFlashModelAsync(apiKey, cancellationToken);
+        if (!string.IsNullOrWhiteSpace(discoveredModel) &&
+            !candidateModels.Contains(discoveredModel, StringComparer.OrdinalIgnoreCase))
+        {
+            var (tracks, error, _) = await TryCallModelAsync(discoveredModel, apiKey, payload, cancellationToken);
+            if (tracks is { Count: > 0 })
+            {
+                return (tracks, false, null);
+            }
+
+            lastError = error;
+        }
+
+        return (GetFallbackRecommendations(prompt, excludeTracks), true, lastError ?? "Gemini API yanıt vermedi.");
+    }
+
+    private async Task<(List<TrackRecommendation>? Tracks, string? Error, bool IsNotFound)> TryCallModelAsync(
+        string model,
+        string apiKey,
+        object payload,
+        CancellationToken cancellationToken)
+    {
+        var endpoint = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={Uri.EscapeDataString(apiKey)}";
+
         try
         {
             using var response = await _httpClient.PostAsJsonAsync(endpoint, payload, cancellationToken);
-            response.EnsureSuccessStatusCode();
+            if (!response.IsSuccessStatusCode)
+            {
+                var body = await response.Content.ReadAsStringAsync(cancellationToken);
+                var shortMessage = ExtractGoogleError(body) ?? $"HTTP {(int)response.StatusCode}";
+                _logger.LogWarning("Gemini model {Model} failed ({Status}): {Message}", model, (int)response.StatusCode, shortMessage);
+                return (null, $"{model}: {shortMessage}", response.StatusCode == HttpStatusCode.NotFound);
+            }
 
             using var doc = await JsonDocument.ParseAsync(
                 await response.Content.ReadAsStreamAsync(cancellationToken),
@@ -100,19 +156,111 @@ public sealed class GeminiMusicRecommender : IGeminiMusicRecommender
 
             if (!string.IsNullOrWhiteSpace(rawText))
             {
-                var parsed = JsonSerializer.Deserialize<List<TrackRecommendation>>(rawText, JsonOptions);
+                var cleaned = rawText.Trim();
+                if (cleaned.StartsWith("```", StringComparison.Ordinal))
+                {
+                    var firstNewline = cleaned.IndexOf('\n');
+                    var lastFence = cleaned.LastIndexOf("```", StringComparison.Ordinal);
+                    if (firstNewline > 0 && lastFence > firstNewline)
+                    {
+                        cleaned = cleaned[(firstNewline + 1)..lastFence].Trim();
+                    }
+                }
+
+                var parsed = JsonSerializer.Deserialize<List<TrackRecommendation>>(cleaned, JsonOptions);
                 if (parsed is { Count: > 0 })
                 {
-                    return (parsed.Take(4).ToList(), false);
+                    return (parsed.Take(4).ToList(), null, false);
                 }
             }
+
+            return (null, $"{model}: Boş veya geçersiz JSON yanıtı.", false);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Gemini API call failed; falling back to curated recommendations.");
+            _logger.LogWarning(ex, "Gemini API call threw for model {Model}", model);
+            return (null, $"{model}: {ex.Message}", false);
+        }
+    }
+
+    private async Task<string?> DiscoverAvailableFlashModelAsync(string apiKey, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var url = $"https://generativelanguage.googleapis.com/v1beta/models?key={Uri.EscapeDataString(apiKey)}";
+            using var response = await _httpClient.GetAsync(url, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            using var doc = await JsonDocument.ParseAsync(
+                await response.Content.ReadAsStreamAsync(cancellationToken),
+                cancellationToken: cancellationToken);
+
+            if (!doc.RootElement.TryGetProperty("models", out var models))
+            {
+                return null;
+            }
+
+            string? firstGenerateModel = null;
+            foreach (var modelEl in models.EnumerateArray())
+            {
+                if (!modelEl.TryGetProperty("supportedGenerationMethods", out var methods))
+                {
+                    continue;
+                }
+
+                var supportsGenerate = methods.EnumerateArray()
+                    .Any(m => string.Equals(m.GetString(), "generateContent", StringComparison.OrdinalIgnoreCase));
+
+                if (!supportsGenerate)
+                {
+                    continue;
+                }
+
+                var fullName = modelEl.GetProperty("name").GetString();
+                if (string.IsNullOrWhiteSpace(fullName))
+                {
+                    continue;
+                }
+
+                var shortName = fullName.StartsWith("models/", StringComparison.OrdinalIgnoreCase)
+                    ? fullName["models/".Length..]
+                    : fullName;
+
+                firstGenerateModel ??= shortName;
+                if (shortName.Contains("flash", StringComparison.OrdinalIgnoreCase))
+                {
+                    return shortName;
+                }
+            }
+
+            return firstGenerateModel;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string? ExtractGoogleError(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("error", out var err) &&
+                err.TryGetProperty("message", out var msg))
+            {
+                return msg.GetString();
+            }
+        }
+        catch
+        {
+            /* ignore */
         }
 
-        return (GetFallbackRecommendations(prompt, excludeTracks), true);
+        return null;
     }
 
     private static List<TrackRecommendation> GetFallbackRecommendations(

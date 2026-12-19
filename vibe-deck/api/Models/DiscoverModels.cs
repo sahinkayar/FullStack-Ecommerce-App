@@ -34,5 +34,6 @@ public sealed record DiscoverResponse(
     int RemainingRerolls,
     int MaxFreeRerolls,
     bool IsPro,
-    bool UsedFallback
+    bool UsedFallback,
+    string? FallbackReason = null
 );

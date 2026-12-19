@@ -89,7 +89,7 @@ public sealed class DiscoverController : ControllerBase
         QuotaStatusResponse quota,
         CancellationToken cancellationToken)
     {
-        var (recommendations, usedFallback) = await _recommender.RecommendAsync(
+        var (recommendations, usedFallback, fallbackReason) = await _recommender.RecommendAsync(
             request.Prompt.Trim(),
             request.ExcludeTracks,
             cancellationToken);
@@ -102,7 +102,8 @@ public sealed class DiscoverController : ControllerBase
             quota.RemainingRerolls,
             quota.MaxFreeRerolls,
             quota.IsPro,
-            usedFallback));
+            usedFallback,
+            fallbackReason));
     }
 
     private string ResolveClientId()
